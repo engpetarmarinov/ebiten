@@ -19,6 +19,7 @@ package opengl
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"unsafe"
 
 	"github.com/hajimehoshi/ebiten/v2/internal/graphics"
@@ -216,6 +217,18 @@ func (s *openGLState) setVertices(context *context, vertices []float32, indices 
 		// newElementArrayBuffer calls BindBuffer.
 		s.elementArrayBuffer = context.newElementArrayBuffer(newSize)
 		s.elementArrayBufferSizeInBytes = newSize
+	}
+
+	// Orphan the buffers before uploading. The buffers keep the size of the largest upload so far, and
+	// the GPU may still be reading from them. Without orphaning, a driver can copy or synchronize the whole
+	// buffer on every BufferSubData, so that one frame with many vertices slows down every frame after it.
+	// This was observed with a Mali GPU on Android.
+	//
+	// WebGL is excluded: a browser fills the new storage of BufferData with zeros, which would cost as much
+	// as the buffer size on every upload.
+	if runtime.GOOS != "js" {
+		context.ctx.BufferInit(gl.ARRAY_BUFFER, s.arrayBufferSizeInBytes, gl.DYNAMIC_DRAW)
+		context.ctx.BufferInit(gl.ELEMENT_ARRAY_BUFFER, s.elementArrayBufferSizeInBytes, gl.DYNAMIC_DRAW)
 	}
 
 	// Note that the vertices and the indices passed to BufferSubData is not under GC management in the gl package.
